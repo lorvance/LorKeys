@@ -1,25 +1,13 @@
 import com.android.build.api.variant.ApplicationVariant
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.io.File
-import java.io.ByteArrayOutputStream
-import javax.inject.Inject
+import java.io.FileInputStream
+import java.util.Properties
 
-abstract class GitCommitCountValueSource : ValueSource<Int, ValueSourceParameters.None> {
-    @get:Inject
-    abstract val execOperations: ExecOperations
-
-    override fun obtain(): Int {
-        val output = ByteArrayOutputStream()
-        return try {
-            execOperations.exec {
-                commandLine("git", "rev-list", "--count", "HEAD")
-                standardOutput = output
-                isIgnoreExitValue = true
-            }
-            output.toString().trim().toIntOrNull() ?: 3605
-        } catch (e: Exception) {
-            3605
-        }
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.isFile) {
+        FileInputStream(file).use { load(it) }
     }
 }
 
@@ -37,9 +25,8 @@ android {
         applicationId = "com.lorvance.lorkeys"
         minSdk = 23
         targetSdk = 36
-        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull()
-            ?: providers.of(GitCommitCountValueSource::class.java) {}.get().let { if (it <= 1) 3801 else it }
-        versionName = "1.18.1"
+        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 3802
+        versionName = "1.18.2"
         buildConfigField("String", "CONTENT_PROVIDER_AUTHORITY", "\"${applicationId}.stickercontentprovider\"")
         manifestPlaceholders["stickerAuthority"] = "${applicationId}.stickercontentprovider"
         manifestPlaceholders["stickerProviderAuthority"] = "${applicationId}.stickercontentprovider"
@@ -55,12 +42,27 @@ android {
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
 
+    signingConfigs {
+        create("release") {
+            val storePath = keystoreProperties.getProperty("storeFile") ?: System.getenv("LORKEYS_STORE_FILE")
+            if (!storePath.isNullOrBlank()) {
+                storeFile = rootProject.file(storePath)
+                storePassword = keystoreProperties.getProperty("storePassword") ?: System.getenv("LORKEYS_STORE_PASSWORD")
+                keyAlias = keystoreProperties.getProperty("keyAlias") ?: System.getenv("LORKEYS_KEY_ALIAS")
+                keyPassword = keystoreProperties.getProperty("keyPassword") ?: System.getenv("LORKEYS_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = false
             isDebuggable = false
             isJniDebuggable = false
+            if (signingConfigs.getByName("release").storeFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         create("nouserlib") { // same as release, but does not allow the user to provide a library
             isMinifyEnabled = true
@@ -131,6 +133,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -180,6 +183,8 @@ dependencies {
     implementation("sh.calvin.reorderable:reorderable:3.1.0") // for easier re-ordering
     implementation("com.github.skydoves:colorpicker-compose:1.1.3") // for user-defined colors
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("io.noties.markwon:core:4.6.2")
+    implementation("io.noties.markwon:ext-strikethrough:4.6.2")
     implementation("io.coil-kt:coil:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
     implementation("com.aureusapps.android:webp-android:1.1.2")

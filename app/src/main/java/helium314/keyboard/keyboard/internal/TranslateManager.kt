@@ -22,10 +22,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.getPlatformDialogThemeContext
 import helium314.keyboard.latin.utils.updateSoftInputWindowLayoutParameters
 import kotlinx.coroutines.*
-import org.json.JSONArray
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import helium314.keyboard.latin.utils.translateWithGoogle
 
 object TranslateManager {
 
@@ -381,7 +378,7 @@ object TranslateManager {
             }
             pbLoading?.visibility = View.VISIBLE
             val result = withContext(Dispatchers.IO) {
-                performGoogleTranslate(query, currentSourceCode, currentTargetCode)
+                translateWithGoogle(query, currentSourceCode, currentTargetCode)
             }
             pbLoading?.visibility = View.GONE
             if (result != null && result.isNotEmpty() && isTranslateActive) {
@@ -405,31 +402,4 @@ object TranslateManager {
         }
     }
 
-    private fun performGoogleTranslate(text: String, src: String, dst: String): String? {
-        return try {
-            val encodedText = URLEncoder.encode(text, "UTF-8")
-            val urlStr = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=$src&tl=$dst&dt=t&q=$encodedText"
-            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 4000
-                readTimeout = 4000
-                setRequestProperty("User-Agent", "Mozilla/5.0")
-            }
-            if (conn.responseCode == HttpURLConnection.HTTP_OK) {
-                val response = conn.inputStream.bufferedReader().use { it.readText() }
-                val jsonArray = JSONArray(response)
-                val sentences = jsonArray.getJSONArray(0)
-                val sb = StringBuilder()
-                for (i in 0 until sentences.length()) {
-                    val s = sentences.getJSONArray(i)
-                    sb.append(s.getString(0))
-                }
-                sb.toString()
-            } else {
-                null
-            }
-        } catch (e: Exception) {
-            null
-        }
-    }
 }

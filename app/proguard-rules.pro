@@ -12,3 +12,9 @@
 # after upgrading to gradle 8, stack traces contain "unknown source"
 -keepattributes SourceFile,LineNumberTable
 -dontobfuscate
+
+# Markwon & CommonMark (used in updater ReleaseNotes)
+-keep class io.noties.markwon.** { *; }
+-keep class org.commonmark.** { *; }
+-dontwarn io.noties.markwon.**
+-dontwarn org.commonmark.**

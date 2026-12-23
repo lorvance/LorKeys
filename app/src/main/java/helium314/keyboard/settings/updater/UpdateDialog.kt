@@ -1,5 +1,6 @@
 package helium314.keyboard.settings.updater
 
+import android.widget.Toast
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -37,6 +38,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,7 +136,8 @@ fun UpdateDialog(
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadedBytes by remember { mutableLongStateOf(0L) }
     var totalBytes by remember { mutableLongStateOf(updateInfo.apkSize) }
-    var downloadedApk by remember { mutableStateOf<File?>(null) }
+    var downloadedApkPath by rememberSaveable(updateInfo.downloadUrl) { mutableStateOf<String?>(null) }
+    val downloadedApk = downloadedApkPath?.let(::File)?.takeIf { it.isFile }
     var cancelDownload by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     DisposableEffect(Unit) {
@@ -214,7 +217,7 @@ fun UpdateDialog(
                     }
                 } else {
                     Text(
-                        text = "Что нового:",
+                        text = stringResource(R.string.update_whats_new),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
@@ -235,11 +238,14 @@ fun UpdateDialog(
                                 .verticalScroll(rememberScrollState())
                                 .padding(12.dp)
                         ) {
-                            Text(
-                                text = updateInfo.changelog.ifBlank { "Обновление LorKeys ${updateInfo.versionName}" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            if (updateInfo.changelog.isBlank()) {
+                                Text(
+                                    text = stringResource(R.string.update_release_fallback, updateInfo.versionName),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            } else {
+                                ReleaseNotes(updateInfo.changelog, Modifier.fillMaxWidth())
+                            }
                         }
                     }
                 }
@@ -259,12 +265,11 @@ fun UpdateDialog(
             } else if (downloadedApk != null) {
                 Button(
                     onClick = {
-                        UpdateManager.installApk(context, downloadedApk!!)
-                        onDismissRequest()
+                        downloadedApk?.let { UpdateManager.installApk(context, it) }
                     },
                     shape = RoundedCornerShape(20.dp)
                 ) {
-                    Text("Установить")
+                    Text(stringResource(R.string.update_action_install))
                 }
             } else {
                 Button(
@@ -275,6 +280,7 @@ fun UpdateDialog(
                         cancelDownload = UpdateManager.downloadApk(
                             context = context,
                             url = updateInfo.downloadUrl,
+                            expectedSize = updateInfo.apkSize,
                             onProgress = { progress, downloaded, total ->
                                 downloadProgress = progress
                                 downloadedBytes = downloaded
@@ -282,12 +288,16 @@ fun UpdateDialog(
                             },
                             onComplete = { apkFile ->
                                 isDownloading = false
-                                downloadedApk = apkFile
+                                downloadedApkPath = apkFile.path
                                 UpdateManager.installApk(context, apkFile)
-                                onDismissRequest()
                             },
-                            onError = {
+                            onError = { error ->
                                 isDownloading = false
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.update_download_error, error.localizedMessage.orEmpty()),
+                                    Toast.LENGTH_LONG
+                                ).show()
                             }
                         )
                     },

@@ -7,7 +7,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android_8.0+-3DDC84?logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License" />
-  <img src="https://img.shields.io/badge/Version-1.17.6-blue" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-1.18.2-blue" alt="Version" />
   <img src="https://img.shields.io/badge/Privacy-100%25_Offline_First-success" alt="Privacy" />
 </p>
 
@@ -93,7 +93,7 @@
 ### Prerequisites:
 - Android Studio or command-line SDK tools
 - Android SDK Platform 36
-- Android NDK
+- Android NDK 28.0.13004108
 - JDK 17+
 
 ### Build steps:
@@ -102,13 +102,13 @@
 git clone https://github.com/YOUR_USERNAME/LorKeys.git
 cd LorKeys
 
-# Build Debug APK
-./gradlew assembleDebug
+# Build an installable APK with the local Android debug key
+./gradlew :app:assembleDebugNoMinify
 
-# Build Release APK
-./gradlew assembleRelease
+# Build the release APK for signing with your distribution key
+./gradlew :app:assembleRelease
 ```
-The resulting APK will be generated under `app/build/outputs/apk/`.
+The resulting APK will be generated under `app/build/outputs/apk/`. To upgrade an existing installation, sign the new APK with the same key as the installed APK.
 
 ---
 

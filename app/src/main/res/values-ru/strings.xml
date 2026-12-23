@@ -774,6 +774,14 @@
     <string name="update_check_desc">Проверить наличие новой версии LorKeys на GitHub</string>
     <string name="update_no_updates">У вас установлена актуальная версия LorKeys (%s)</string>
     <string name="update_error">Не удалось проверить обновления: %s</string>
+    <string name="update_whats_new">Что нового</string>
+    <string name="update_release_fallback">Обновление LorKeys %s</string>
+    <string name="update_action_install">Установить</string>
+    <string name="update_allow_install">Разрешите установку из этого источника, затем вернитесь и нажмите «Установить».</string>
+    <string name="update_install_error">Не удалось открыть установщик: %s</string>
+    <string name="update_download_error">Не удалось скачать обновление: %s</string>
+    <string name="update_invalid_apk">Файл повреждён или не содержит более новой версии LorKeys.</string>
+    <string name="update_signature_mismatch">Обновление подписано другим ключом, чем установленное приложение.</string>
 
     <string name="secret_clipboard_tips_title">Секретные подсказки</string>
     <string name="secret_clipboard_tips_summary">Заменяет подсказки буфера обмена на особые</string>

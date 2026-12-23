@@ -1399,6 +1399,14 @@ New dictionary:
     <string name="update_check_desc">Check for new LorKeys releases on GitHub</string>
     <string name="update_no_updates">You have the latest version of LorKeys (%s)</string>
     <string name="update_error">Failed to check for updates: %s</string>
+    <string name="update_whats_new">What’s new</string>
+    <string name="update_release_fallback">LorKeys %s update</string>
+    <string name="update_action_install">Install</string>
+    <string name="update_allow_install">Allow installs from this source, then return and tap Install.</string>
+    <string name="update_install_error">Could not open the installer: %s</string>
+    <string name="update_download_error">Could not download the update: %s</string>
+    <string name="update_invalid_apk">The file is incomplete or is not a newer LorKeys APK.</string>
+    <string name="update_signature_mismatch">The update was signed with a different key than the installed app.</string>
 
     <string name="secret_clipboard_tips_title">Secret tips</string>
     <string name="secret_clipboard_tips_summary">Replace clipboard tips with special stylized ones</string>

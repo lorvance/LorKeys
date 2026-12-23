@@ -1,23 +1,29 @@
+// SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.updater
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
-import java.io.InputStream
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 data class UpdateInfo(
@@ -67,8 +73,8 @@ object UpdateManager {
                     val body = response.body?.string() ?: ""
                     val json = JSONObject(body)
                     val tagName = json.optString("tag_name", "")
-                    val versionName = json.optString("name", tagName.removePrefix("v").removePrefix("V"))
-                    val changelog = json.optString("body", "")
+                    val versionName = tagName.ifBlank { json.optString("name") }
+                    val changelog = if (json.isNull("body")) "" else json.optString("body")
 
                     val assets = json.optJSONArray("assets")
                     var downloadUrl = ""
@@ -79,7 +85,9 @@ object UpdateManager {
                             val asset = assets.getJSONObject(i)
                             val name = asset.optString("name", "")
                             val url = asset.optString("browser_download_url", "")
-                            if (name.endsWith(".apk") || url.endsWith(".apk")) {
+                            if (url.startsWith("https://") && name.endsWith(".apk", ignoreCase = true) &&
+                                !name.contains("unsigned", ignoreCase = true)
+                            ) {
                                 downloadUrl = url
                                 apkSize = asset.optLong("size", 0L)
                                 break
@@ -149,88 +157,135 @@ object UpdateManager {
     fun downloadApk(
         context: Context,
         url: String,
+        expectedSize: Long,
         onProgress: (progress: Float, downloaded: Long, total: Long) -> Unit,
         onComplete: (File) -> Unit,
         onError: (Exception) -> Unit
     ): () -> Unit {
-        var isCancelled = false
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "LorKeys-App")
+            .build()
+        val call = httpClient.newCall(request)
         val job = CoroutineScope(Dispatchers.IO).launch {
+            var partialApk: File? = null
             try {
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", "LorKeys-App")
-                    .build()
-
-                httpClient.newCall(request).execute().use { response ->
+                call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw Exception("Download failed HTTP ${response.code}")
+                        throw IOException("HTTP ${response.code}")
                     }
 
-                    val body = response.body ?: throw Exception("Empty response body")
-                    val total = body.contentLength()
-                    val updatesDir = File(context.cacheDir, "updates")
-                    if (!updatesDir.exists()) updatesDir.mkdirs()
-                    val apkFile = File(updatesDir, "LorKeys_update.apk")
-                    if (apkFile.exists()) apkFile.delete()
-
-                    val inputStream: InputStream = body.byteStream()
-                    val outputStream = FileOutputStream(apkFile)
-                    val buffer = ByteArray(8192)
-                    var bytesRead: Int
-                    var totalRead: Long = 0
-
-                    while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                        if (isCancelled) {
-                            outputStream.close()
-                            inputStream.close()
-                            apkFile.delete()
-                            return@launch
-                        }
-                        outputStream.write(buffer, 0, bytesRead)
-                        totalRead += bytesRead
-                        val progress = if (total > 0) totalRead.toFloat() / total.toFloat() else 0f
-                        withContext(Dispatchers.Main) {
-                            onProgress(progress, totalRead, total)
+                    val body = response.body ?: throw IOException("Empty response body")
+                    val total = body.contentLength().takeIf { it >= 0 } ?: expectedSize
+                    val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+                    val apkFile = File.createTempFile("LorKeys_update_", ".apk", updatesDir)
+                    partialApk = apkFile
+                    var totalRead = 0L
+                    var lastProgress = 0L
+                    apkFile.outputStream().buffered().use { output ->
+                        body.byteStream().use { input ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                ensureActive()
+                                val bytesRead = input.read(buffer)
+                                if (bytesRead == -1) break
+                                output.write(buffer, 0, bytesRead)
+                                totalRead += bytesRead
+                                if (totalRead - lastProgress >= 256 * 1024) {
+                                    lastProgress = totalRead
+                                    withContext(Dispatchers.Main) {
+                                        onProgress(if (total > 0) totalRead.toFloat() / total else 0f, totalRead, total)
+                                    }
+                                }
+                            }
                         }
                     }
-                    outputStream.flush()
-                    outputStream.close()
-                    inputStream.close()
+                    if (totalRead == 0L || (total > 0 && totalRead != total) ||
+                        (expectedSize > 0 && totalRead != expectedSize)
+                    ) {
+                        throw IOException(context.getString(R.string.update_invalid_apk))
+                    }
+                    @Suppress("DEPRECATION")
+                    val signatureFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        PackageManager.GET_SIGNING_CERTIFICATES
+                    } else {
+                        PackageManager.GET_SIGNATURES
+                    }
+                    val packageManager = context.packageManager
+                    val archive = packageManager.getPackageArchiveInfo(apkFile.path, signatureFlags)
+                    if (archive == null || archive.packageName != context.packageName ||
+                        PackageInfoCompat.getLongVersionCode(archive) <= BuildConfig.VERSION_CODE
+                    ) {
+                        throw IOException(context.getString(R.string.update_invalid_apk))
+                    }
+                    val installed = packageManager.getPackageInfo(context.packageName, signatureFlags)
+                    if (!hasCompatibleSignature(installed, archive)) {
+                        throw IOException(context.getString(R.string.update_signature_mismatch))
+                    }
 
                     withContext(Dispatchers.Main) {
+                        partialApk = null
                         onComplete(apkFile)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (!isCancelled) {
-                    withContext(Dispatchers.Main) {
-                        onError(e)
-                    }
-                }
+                withContext(Dispatchers.Main) { onError(e) }
+            } finally {
+                partialApk?.delete()
             }
         }
 
         return {
-            isCancelled = true
             job.cancel()
+            call.cancel()
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hasCompatibleSignature(installed: PackageInfo, archive: PackageInfo): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val current = installed.signingInfo ?: return false
+            val incoming = archive.signingInfo ?: return false
+            val signers = current.apkContentsSigners.toSet()
+            if (signers.isEmpty()) return false
+            return if (current.hasMultipleSigners() || incoming.hasMultipleSigners()) {
+                signers == incoming.apkContentsSigners.toSet()
+            } else {
+                signers.all { incoming.signingCertificateHistory?.contains(it) == true }
+            }
+        }
+
+        val signers = installed.signatures?.toSet() ?: return false
+        return signers.isNotEmpty() && signers == archive.signatures?.toSet()
     }
 
     fun installApk(context: Context, apkFile: File) {
         try {
-            val uri: Uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apkFile
-            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                Toast.makeText(context, R.string.update_allow_install, Toast.LENGTH_LONG).show()
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                return
+            }
+
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(context, "Error launching installer: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                context,
+                context.getString(R.string.update_install_error, e.localizedMessage.orEmpty()),
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 }
